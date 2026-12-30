@@ -217,33 +217,33 @@ the VirtualService is not matching — usually because the URL points at
   on every PR and push to main. Any high-confidence credential pattern
   fails the build.
 
-## Going public
+## Before you push
 
-If you ever flip this repo's visibility from private to public, run
-the following release gate first.
+This repo is public: whatever you push is exposed the moment it lands.
+Run these checks before every push.
 
 ```bash
-# 1. Full-history secrets scan. Exit zero is required.
+# 1. Full-history secrets scan. It must exit zero.
 docker run --rm -v "$PWD:/r" zricethezav/gitleaks:latest \
   detect --source /r --redact -v
 
-# 2. Visual review.
-ls deployments/
-# Open each rendered Deployment and confirm it contains no inline tokens.
-# (It shouldn't — secretKeyRef only — but verify before going public.)
+# 2. The rendered Deployments must reference the Secret via secretKeyRef.
+#    Every hit here must be a plain setting (URL, name, labels), never a token.
+grep -n 'value:' deployments/*.yaml
 
-# 3. History grep for known token prefixes.
+# 3. Token prefixes anywhere in history. The output must be empty.
 git log --all -p \
   | grep -E '(sk-ant-[A-Za-z0-9_-]{40,}|ghp_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{80,})' \
   | head
-# Empty output is required. If a real-looking match appears, rewrite history
-# (BFG Repo-Cleaner or git-filter-repo) before flipping visibility.
-
-# 4. Only then:
-gh repo edit st-gr/openshell-driver-kyma --visibility public
 ```
 
-The third step is critical: gitleaks detects current state, but a
-credential committed three months ago and force-pushed away **still
-exists in the GitHub remote** until the repo is force-pushed with
-amended history. The grep is a final visual check.
+If a secret does get pushed, rewriting history does not take it back.
+GitHub keeps serving a force-pushed commit by its SHA, and every fork
+keeps its own copy. In this order:
+
+1. Revoke or rotate the secret. Treat it as compromised from the moment
+   it was pushed.
+2. Remove it from history with `git filter-repo`.
+3. Get the old commits off GitHub: delete and recreate the repo, or ask
+   GitHub Support to purge the unreachable commits. Neither removes the
+   copies already in forks.
